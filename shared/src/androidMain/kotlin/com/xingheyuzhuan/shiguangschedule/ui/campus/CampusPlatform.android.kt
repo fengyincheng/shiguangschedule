@@ -6,7 +6,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
 import com.xingheyuzhuan.shiguangschedule.ui.schoolselection.web.WebCompatDelegate
-import com.xingheyuzhuan.shiguangschedule.ui.schoolselection.web.DESKTOP_USER_AGENT
 import android.webkit.WebResourceRequest
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -28,30 +27,50 @@ private class AndroidCampusClient(private val session: CampusSessionStore) : Cam
     override suspend fun post(path: String, fields: Map<String,String>): String = withContext(Dispatchers.IO) {
         session.restore()
         require(path.startsWith("/") && !path.startsWith("//"))
-        val school=session.base
-        val connection = URL(school + path).openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 20000; connection.readTimeout = 30000
-            connection.requestMethod = "POST"; connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-            connection.setRequestProperty("User-Agent", DESKTOP_USER_AGENT)
-            connection.setRequestProperty("Referer", school + path.substringBefore('?'))
-            CookieManager.getInstance().getCookie(school + path)?.let { connection.setRequestProperty("Cookie", it) }
-            val body = fields.entries.joinToString("&") { URLEncoder.encode(it.key,"UTF-8") + "=" + URLEncoder.encode(it.value,"UTF-8") }
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            connection.headerFields.entries.filter { it.key?.equals("Set-Cookie", true) == true }.flatMap { it.value }.forEach {
-                CookieManager.getInstance().setCookie(school + path, it)
-            }
-            CookieManager.getInstance().flush()
-            if (status == 401 || (status in 300..399 && connection.getHeaderField("Location").orEmpty().let { "login" in it || "authserver" in it || "wengine" in it || "auth" in it })) throw CampusLoginRequired()
-            check(status == 200) { "教务系统返回 HTTP $status，请稍后重试" }
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.also {
-                responseObject(it)
-                session.save()
-            }
-        } finally { connection.disconnect() }
+        var requestUrl = session.base + path
+        val visited = mutableSetOf<String>()
+        val body = fields.entries.joinToString("&") { URLEncoder.encode(it.key,"UTF-8") + "=" + URLEncoder.encode(it.value,"UTF-8") }
+        repeat(5) {
+            if (!visited.add(requestUrl)) throw CampusLoginRequired()
+            val connection = URL(requestUrl).openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 20000; connection.readTimeout = 30000
+                connection.requestMethod = "POST"; connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                connection.setRequestProperty("User-Agent", session.userAgent)
+                connection.setRequestProperty("Referer", requestUrl.substringBefore('?'))
+                CookieManager.getInstance().getCookie(requestUrl)?.let { cookie -> connection.setRequestProperty("Cookie", cookie) }
+                connection.outputStream.use { stream -> stream.write(body.toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                connection.headerFields.entries.filter { entry -> entry.key?.equals("Set-Cookie", true) == true }.flatMap { entry -> entry.value }.forEach { cookie ->
+                    CookieManager.getInstance().setCookie(requestUrl, cookie)
+                }
+                CookieManager.getInstance().flush()
+                if (status == 401 || status == 403) throw CampusLoginRequired()
+                if (status in listOf(301,302,303,307,308)) {
+                    val location = connection.getHeaderField("Location")?.takeIf { value -> value.isNotBlank() }
+                        ?: throw CampusLoginRequired()
+                    val target = URL(URL(requestUrl), location).toString()
+                    // Only replay the query to the same API on a recognized school route.
+                    // Authentication pages must be opened interactively in WebView.
+                    val next = campusQueryRedirect(target, path)
+                    if (next == null) {
+                        if (campusLoginRedirect(target)) throw CampusLoginRequired()
+                        error("刷新请求被教务入口重定向，请重新打开教务登录页后重试")
+                    }
+                    requestUrl = next
+                } else {
+                    check(status == 200) { "教务系统返回 HTTP $status，请稍后重试" }
+                    val result = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() }
+                    responseObject(result)
+                    session.observe(requestUrl)
+                    session.save()
+                    return@withContext result
+                }
+            } finally { connection.disconnect() }
+        }
+        throw CampusLoginRequired()
     }
 }
 @Composable actual fun rememberCampusClient(): CampusClient {
@@ -100,7 +119,7 @@ private class AndroidCampusClient(private val session: CampusSessionStore) : Cam
                                 return uri.scheme !in listOf("http", "https") || !(uri.host == "gdou.edu.cn" || uri.host?.endsWith(".gdou.edu.cn") == true)
                             }
                             override fun onPageFinished(view: WebView, url: String) {
-                                session.observe(url)
+                                session.observe(url,view.settings.userAgentString)
                                 if (campusBase(url) != null && "/xtgl/index" in url) hint="已进入教务系统，点击完成后刷新"
                                 CookieManager.getInstance().flush()
                             }

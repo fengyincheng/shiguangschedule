@@ -200,7 +200,7 @@ actual fun PlatformWebView(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (view != null && url != null) {
-                                com.xingheyuzhuan.shiguangschedule.ui.campus.CampusSessionStore(view.context.applicationContext).observe(url)
+                                com.xingheyuzhuan.shiguangschedule.ui.campus.CampusSessionStore(view.context.applicationContext).observe(url, view.settings.userAgentString)
                             }
                             currentOnProgressChange(1.0f)
                             view?.evaluateJavascript("document.title") { value ->

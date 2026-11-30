@@ -20,6 +20,8 @@ internal class CampusSessionStore(context: Context) {
     private val alias="gdou-campus-session-v1"
     var base: String=GDOU_LOGIN_URL.trimEnd('/')
         private set
+    var userAgent: String = com.xingheyuzhuan.shiguangschedule.ui.schoolselection.web.DESKTOP_USER_AGENT
+        private set
     private fun key(): SecretKey {
         val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
         (store.getKey(alias,null) as? SecretKey)?.let{return it}
@@ -28,11 +30,17 @@ internal class CampusSessionStore(context: Context) {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
-    @Synchronized fun observe(url: String) { campusBase(url)?.let{base=it;save()} }
+    @Synchronized fun observe(url: String, browserUserAgent: String? = null) {
+        campusBase(url)?.let {
+            base=it
+            browserUserAgent?.takeIf { value -> value.isNotBlank() }?.let { value -> userAgent=value }
+            save()
+        }
+    }
     @Synchronized fun save() {
         val cookie=CookieManager.getInstance().getCookie("$base/") ?: return
         runCatching {
-            val json=JSONObject().put("base",base).put("cookie",cookie).toString()
+            val json=JSONObject().put("base",base).put("cookie",cookie).put("userAgent",userAgent).toString()
             val cipher=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key())}
             val bytes=cipher.iv + cipher.doFinal(json.toByteArray(Charsets.UTF_8))
             val stream=file.startWrite()
@@ -48,6 +56,7 @@ internal class CampusSessionStore(context: Context) {
             val savedBase=json.getString("base")
             check(campusBase("$savedBase/xtgl/index_initMenu.html")==savedBase)
             base=savedBase
+            userAgent=json.optString("userAgent",userAgent)
             val existing=CookieManager.getInstance().getCookie("$base/").orEmpty().split(';').map{it.trim().substringBefore('=')}.toSet()
             val path=URI(base).path.ifBlank{"/"}
             json.getString("cookie").split(';').filter{it.trim().substringBefore('=') !in existing}.forEach { part ->

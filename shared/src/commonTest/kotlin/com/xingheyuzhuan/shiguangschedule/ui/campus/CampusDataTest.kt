@@ -12,6 +12,25 @@ class CampusDataTest {
         })
         return result!!.getOrThrow()
     }
+    @Test fun redirectDoesNotAlwaysMeanExpiredLogin() {
+        assertTrue(campusLoginRedirect("https://wfw.gdou.edu.cn/LOGIN?service=x"))
+        assertTrue(campusLoginRedirect("https://cas.gdou.edu.cn/authserver/login"))
+        assertFalse(campusLoginRedirect("https://wfw.gdou.edu.cn/"))
+        assertFalse(campusLoginRedirect("https://jw.gdou.edu.cn/kwgl/kscx_cxXsksxxIndex.html"))
+    }
+    @Test fun queryRedirectsOnlyReplayToTheSameSchoolApi() {
+        val query="/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105"
+        val proxy="https://wfw.gdou.edu.cn/https/abc/"+query.removePrefix("/")
+        assertEquals(proxy,campusQueryRedirect(proxy,query))
+        val direct="https://jw.gdou.edu.cn$query"
+        assertEquals(direct,campusQueryRedirect(direct,query))
+        for(target in listOf(
+            "https://wfw.gdou.edu.cn/", "https://wfw.gdou.edu.cn/LOGIN",
+            "https://wfw.gdou.edu.cn/cas/login", "https://jw.gdou.edu.cn/xtgl/login_slogin.html",
+            "https://outside.example$query", "https://jw.gdou.edu.cn.evil.example$query",
+            "https://jw.gdou.edu.cn/cjcx/cjcx_cxDgXscj.html", "$direct#login"
+        )) assertNull(campusQueryRedirect(target,query),target)
+    }
     @Test fun paginationAndTermMapping() {
         val pages=mutableListOf<String>()
         val repo=CampusRepository(object: CampusClient {

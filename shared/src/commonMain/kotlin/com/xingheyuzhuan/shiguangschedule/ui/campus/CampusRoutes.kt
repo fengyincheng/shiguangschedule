@@ -13,3 +13,17 @@ internal fun campusBase(url: String): String? {
     val prefix=Regex("^/(?:http|https|https-443)/[^/]+(?=/(?:xtgl|kbcx|kwgl|cjcx)/)").find(path)?.value
     return prefix?.let { origin+it }
 }
+
+/** Keep POST query fields only when the redirect still points to the requested school API. */
+internal fun campusQueryRedirect(target: String, queryPath: String): String? {
+    val base = campusBase(target) ?: return null
+    val targetPath = target.removePrefix(base).substringBefore('?').substringBefore('#')
+    if (targetPath != queryPath.substringBefore('?')) return null
+    if ('#' in target) return null
+    return target
+}
+
+internal fun campusLoginRedirect(target: String): Boolean {
+    val path = target.substringAfter("://", "").substringAfter('/', "").substringBefore('?').lowercase()
+    return listOf("login", "authserver", "cas/", "sso/", "wengine", "oauth", "authorize").any { it in path }
+}

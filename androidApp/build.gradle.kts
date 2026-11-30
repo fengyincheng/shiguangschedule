@@ -19,8 +19,8 @@ android {
         applicationId = "com.xingheyuzhuan.shiguangschedule.gdou"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 39
-        versionName = "2.1.1-gdou.3"
+        versionCode = 40
+        versionName = "2.1.1-gdou.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
