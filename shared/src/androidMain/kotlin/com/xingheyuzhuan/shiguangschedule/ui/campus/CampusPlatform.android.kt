@@ -76,7 +76,10 @@ private class AndroidCampusClient(private val session: CampusSessionStore) : Cam
                     TextButton(onClick={
                         desktopMode=!desktopMode
                         delegate?.enhanceSettings(desktopMode)
-                        web?.reload()
+                        web?.let { view ->
+                            view.setInitialScale(if(desktopMode) 100 else 0)
+                            view.loadUrl(view.url?.takeIf { it.isNotBlank() && it != "about:blank" } ?: GDOU_LOGIN_URL)
+                        }
                     }) { Text(if(desktopMode) "切换手机模式" else "切换电脑模式") }
                     TextButton(onClick={ CookieManager.getInstance().flush(); onClose() }) { Text("完成") }
                 }
@@ -84,6 +87,7 @@ private class AndroidCampusClient(private val session: CampusSessionStore) : Cam
                 AndroidView(modifier=Modifier.weight(1f).fillMaxWidth(), factory={ context ->
                     WebView(context).apply {
                         web=this
+                        setInitialScale(if(desktopMode) 100 else 0)
                         settings.javaScriptEnabled=true; settings.domStorageEnabled=true
                         settings.allowFileAccess=false; settings.allowContentAccess=false
                         CookieManager.getInstance().setAcceptCookie(true)
